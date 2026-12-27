@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from '../api.ts';
 import { useFetch } from '../useFetch.ts';
 import { useSubmit } from '../useSubmit.ts';
+import { CopyButton } from './CopyButton.tsx';
 
 interface ShareDialogProps {
   roomId: string;
@@ -60,7 +61,6 @@ export function ShareDialog({ roomId, onClose }: ShareDialogProps) {
 
 function CreateInvite({ roomId, onCreated }: { roomId: string; onCreated: () => Promise<void> }) {
   const [link, setLink] = useState<string | null>(null);
-  const [isCopied, setIsCopied] = useState(false);
   const { onSubmit, error, isBusy } = useSubmit(async (form) => {
     const invite = await api<CreatedInvite>(
       'POST',
@@ -68,14 +68,8 @@ function CreateInvite({ roomId, onCreated }: { roomId: string; onCreated: () => 
       Object.fromEntries(form),
     );
     setLink(`${window.location.origin}/join#${invite.token}`);
-    setIsCopied(false);
     await onCreated();
   });
-
-  async function copy(): Promise<void> {
-    await navigator.clipboard.writeText(link ?? '');
-    setIsCopied(true);
-  }
 
   return (
     <section>
@@ -97,9 +91,7 @@ function CreateInvite({ roomId, onCreated }: { roomId: string; onCreated: () => 
               readOnly
               onFocus={(event) => event.target.select()}
             />
-            <button type="button" onClick={copy}>
-              {isCopied ? 'Copied' : 'Copy link'}
-            </button>
+            <CopyButton key={link} text={link} label="Copy link" />
           </div>
           <p className="muted">Copy it now. For safety, it is not shown again.</p>
         </>

@@ -1,22 +1,39 @@
-import { canEdit, canManagePeople, type Language, type Room } from '@collab/shared';
-import { type SyntheticEvent, useState } from 'react';
+import { canManagePeople, type Language, type RoomClient, type RoomInfo } from '@collab/shared';
+import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, errorMessage } from '../api.ts';
+import { CopyButton } from '../components/CopyButton.tsx';
 import { Header } from '../components/Header.tsx';
 import { LanguageSelect } from '../components/LanguageSelect.tsx';
+import { RoomTitle } from '../components/RoomTitle.tsx';
 import { ShareDialog } from '../components/ShareDialog.tsx';
-import { useFetch } from '../useFetch.ts';
+import { CodeEditor } from '../editor/CodeEditor.tsx';
+import { PeopleList } from '../editor/PeopleList.tsx';
+import { useRoomClient, useRoomState } from '../editor/useRoomClient.ts';
 
 export function RoomPage() {
-  const { roomId } = useParams();
-  const { data: room, error, reload } = useFetch<Room>(`/rooms/${roomId}`);
+  const { roomId = '' } = useParams();
+  const { client, rejectedText } = useRoomClient(roomId);
+  return client && <OpenRoom roomId={roomId} client={client} rejectedText={rejectedText} />;
+}
 
-  if (error) {
+interface OpenRoomProps {
+  roomId: string;
+  client: RoomClient;
+  /** What a person typed offline while somebody made them a viewer. */
+  rejectedText: string | null;
+}
+
+function OpenRoom({ roomId, client, rejectedText }: OpenRoomProps) {
+  const { room, closeReason } = useRoomState(client);
+
+  if (closeReason === 'noAccess') {
     return (
       <>
         <Header />
         <main className="page">
-          <p role="alert">{error}</p>
+          <h1>You cannot open this room</h1>
+          <p>It does not exist, or you do not have access. Ask its owner for an invite link.</p>
           <p>
             <Link to="/">Go to your rooms</Link>
           </p>
@@ -24,84 +41,102 @@ export function RoomPage() {
       </>
     );
   }
-  return room && <RoomView room={room} onChange={reload} />;
+  if (!room) {
+    return (
+      <>
+        <Header />
+        <main className="page">
+          <p className="muted">Opening the room…</p>
+        </main>
+      </>
+    );
+  }
+  return (
+    <div className="room">
+      <RoomHeader roomId={roomId} client={client} room={room} />
+      <div role="status">
+        <Notices client={client} rejectedText={rejectedText} />
+      </div>
+      <main>
+        <CodeEditor client={client} language={room.language} isEditable={client.canEdit} />
+      </main>
+    </div>
+  );
 }
 
-function RoomView({ room, onChange }: { room: Room; onChange: () => Promise<void> }) {
+interface RoomHeaderProps {
+  roomId: string;
+  client: RoomClient;
+  room: RoomInfo;
+}
+
+function RoomHeader({ roomId, client, room }: RoomHeaderProps) {
   const [isSharing, setIsSharing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // The new name or language comes back over the WebSocket, for everybody at once.
   async function update(changes: { title?: string; language?: Language }): Promise<void> {
     try {
-      await api('PATCH', `/rooms/${room.id}`, changes);
+      await api('PATCH', `/rooms/${roomId}`, changes);
       setError(null);
     } catch (problem) {
       setError(errorMessage(problem));
     }
-    await onChange();
   }
 
   return (
-    <>
-      <Header>
-        <RoomTitle
-          key={room.title}
-          title={room.title}
-          isEditable={canEdit(room.role)}
-          onRename={(title) => update({ title })}
-        />
-        <LanguageSelect
-          value={room.language}
-          disabled={!canEdit(room.role)}
-          onChange={(event) => update({ language: event.target.value as Language })}
-        />
-        {canManagePeople(room.role) && (
-          <button type="button" className="primary" onClick={() => setIsSharing(true)}>
-            Share
-          </button>
-        )}
-      </Header>
+    <Header>
+      <RoomTitle
+        title={room.title}
+        isEditable={client.canEdit}
+        onRename={(title) => update({ title })}
+      />
+      <LanguageSelect
+        value={room.language}
+        disabled={!client.canEdit}
+        onChange={(event) => update({ language: event.target.value as Language })}
+      />
       {error && <p role="alert">{error}</p>}
-      {isSharing && <ShareDialog roomId={room.id} onClose={() => setIsSharing(false)} />}
-      <main className="page">
-        <p className="muted">
-          You are {room.role === 'viewer' ? 'a viewer' : `an ${room.role}`} of this room. The editor
-          arrives in the next stage.
-        </p>
-      </main>
-    </>
+      <PeopleList client={client} myColor={room.color} />
+      {!client.canEdit && <span className="muted">View only</span>}
+      {canManagePeople(room.role) && (
+        <button type="button" className="primary" onClick={() => setIsSharing(true)}>
+          Share
+        </button>
+      )}
+      {isSharing && <ShareDialog roomId={roomId} onClose={() => setIsSharing(false)} />}
+    </Header>
   );
 }
 
-interface RoomTitleProps {
-  title: string;
-  isEditable: boolean;
-  onRename: (title: string) => void;
-}
+/** Tells people about problems with the connection, and what happens to their text. */
+function Notices({ client, rejectedText }: Omit<OpenRoomProps, 'roomId'>) {
+  const { status, closeReason, hasUnsentChanges } = useRoomState(client);
 
-/** The room name. Editors can click it and type; it saves on Enter or when they leave it. */
-function RoomTitle({ title, isEditable, onRename }: RoomTitleProps) {
-  if (!isEditable) {
-    return <h1 className="room-title">{title}</h1>;
+  if (closeReason === 'tooLarge') {
+    return (
+      <p className="notice">
+        Your last change is too large to send, so editing has stopped.
+        <CopyButton text={client.text.toString()} label="Copy my text" />
+      </p>
+    );
   }
-
-  function save(event: SyntheticEvent<HTMLInputElement>): void {
-    const newTitle = event.currentTarget.value.trim();
-    if (newTitle && newTitle !== title) {
-      onRename(newTitle);
-    } else {
-      event.currentTarget.value = title;
-    }
+  if (status !== 'online') {
+    return (
+      <p className="notice">
+        {hasUnsentChanges
+          ? 'You are offline. Your changes are kept here and will be sent when you are back. Keep this tab open.'
+          : 'You are offline. You can keep typing. Trying to reconnect…'}
+      </p>
+    );
   }
-
-  return (
-    <input
-      className="room-title"
-      aria-label="Room name"
-      defaultValue={title}
-      maxLength={100}
-      onBlur={save}
-      onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
-    />
-  );
+  if (rejectedText !== null) {
+    return (
+      <p className="notice">
+        You became a viewer while you were offline, so your last changes were not added.
+        <CopyButton text={rejectedText} label="Copy my text" />
+      </p>
+    );
+  }
+  return null;
 }

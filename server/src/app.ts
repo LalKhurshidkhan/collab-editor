@@ -9,6 +9,7 @@ import type { Config } from './config.ts';
 import type { Database } from './database.ts';
 import { registerErrorHandler } from './http/errors.ts';
 import { registerSecurity } from './http/security.ts';
+import { RealtimeServer } from './realtime/RealtimeServer.ts';
 import { registerRoomRoutes } from './rooms/routes.ts';
 
 const WEB_FILES = join(import.meta.dirname, '../../web/dist');
@@ -17,6 +18,8 @@ export interface AppDependencies {
   config: Config;
   database: Database;
   logger?: FastifyServerOptions['logger'];
+  /** How often open connections are checked. Tests make this shorter. */
+  heartbeatMs?: number;
 }
 
 /**
@@ -24,7 +27,7 @@ export interface AppDependencies {
  * so a test can build its own copy with its own database.
  */
 export async function buildApp(dependencies: AppDependencies): Promise<FastifyInstance> {
-  const { config, database, logger = false } = dependencies;
+  const { config, database, logger = false, heartbeatMs = 20_000 } = dependencies;
   const app = Fastify({
     logger,
     bodyLimit: 16 * 1024,
@@ -40,8 +43,12 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
     return { status: 'ok' };
   });
 
+  const realtime = new RealtimeServer({ config, database, log: app.log, heartbeatMs });
+  app.server.on('upgrade', realtime.handleUpgrade);
+  app.addHook('preClose', () => realtime.close());
+
   registerAuthRoutes(app, dependencies);
-  registerRoomRoutes(app, dependencies);
+  registerRoomRoutes(app, { database, realtime });
 
   await serveWebApp(app);
   return app;

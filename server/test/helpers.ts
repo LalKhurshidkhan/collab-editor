@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto';
+import { type InviteRole, type Room, RoomClient, type SocketLike } from '@collab/shared';
 import type { FastifyInstance } from 'fastify';
 import { Client } from 'pg';
+import { WebSocket } from 'ws';
 import { buildApp } from '../src/app.ts';
 import { type Config, loadConfig } from '../src/config.ts';
 import { connectToDatabase, type Database, migrateDatabase } from '../src/database.ts';
@@ -11,6 +13,11 @@ export interface TestServer {
   app: FastifyInstance;
   config: Config;
   database: Database;
+  /** Address of the running server, for example ws://127.0.0.1:40123. */
+  webSocketUrl: string;
+  /** Stops the server but keeps its database, as a restart or a deployment would. */
+  stop(): Promise<void>;
+  /** Stops the server and deletes its database. */
   close(): Promise<void>;
 }
 
@@ -18,7 +25,7 @@ export interface TestServer {
  * Starts the real app on a brand new, empty PostgreSQL database. Each test file
  * gets its own database, so files can run at the same time without clashing.
  */
-export async function startTestServer(): Promise<TestServer> {
+export async function startTestServer(options: { heartbeatMs?: number } = {}): Promise<TestServer> {
   const adminUrl = process.env.DATABASE_URL;
   if (!adminUrl) {
     throw new Error('DATABASE_URL is not set. See "Running the tests" in the README.');
@@ -36,17 +43,33 @@ export async function startTestServer(): Promise<TestServer> {
   });
 
   await migrateDatabase(config.databaseUrl);
-  const database = connectToDatabase(config.databaseUrl);
-  const app = await buildApp({ config, database });
+  const server = await runServer(config, options);
+  return {
+    ...server,
+    async close() {
+      await server.stop();
+      await runAsAdmin(adminUrl, `DROP DATABASE ${databaseName} WITH (FORCE)`);
+    },
+  };
+}
 
+/** Starts a server on an existing database. Port 0 lets the system pick a free port. */
+export async function runServer(config: Config, options: { heartbeatMs?: number; port?: number }) {
+  const database = connectToDatabase(config.databaseUrl);
+  const app = await buildApp({ config, database, ...options });
+  const url = await app.listen({ host: '127.0.0.1', port: options.port ?? 0 });
+  let isStopped = false;
   return {
     app,
     config,
     database,
-    async close() {
-      await app.close();
-      await database.end();
-      await runAsAdmin(adminUrl, `DROP DATABASE ${databaseName} WITH (FORCE)`);
+    webSocketUrl: url.replace('http', 'ws'),
+    async stop() {
+      if (!isStopped) {
+        isStopped = true;
+        await app.close();
+        await database.end();
+      }
     },
   };
 }
@@ -99,4 +122,45 @@ export async function signUp(server: TestServer, name: string): Promise<TestBrow
     throw new Error(`Sign-up failed: ${response.body}`);
   }
   return browser;
+}
+
+export async function createRoom(owner: TestBrowser): Promise<Room> {
+  const response = await owner.send('POST', '/api/rooms', { title: 'Test', language: 'plain' });
+  return response.json();
+}
+
+export async function invite(
+  owner: TestBrowser,
+  roomId: string,
+  role: InviteRole,
+  guest: TestBrowser,
+): Promise<void> {
+  const { token } = (await owner.send('POST', `/api/rooms/${roomId}/invites`, { role })).json();
+  await guest.send('POST', '/api/invites/accept', { token });
+}
+
+export function openSocket(
+  server: Pick<TestServer, 'webSocketUrl'>,
+  roomId: string,
+  headers: { cookie?: string; origin?: string },
+): WebSocket {
+  return new WebSocket(`${server.webSocketUrl}/ws/rooms/${roomId}`, { headers });
+}
+
+/** Opens a room with the same client code that the web app uses. */
+export function openRoom(
+  server: Pick<TestServer, 'webSocketUrl'>,
+  person: TestBrowser,
+  roomId: string,
+): RoomClient {
+  const client = new RoomClient({
+    createSocket: () =>
+      openSocket(server, roomId, { cookie: person.cookie, origin: TEST_ORIGIN }) as SocketLike,
+    isAccessRefused: async () => {
+      const response = await person.send('GET', `/api/rooms/${roomId}`);
+      return response.statusCode === 401 || response.statusCode === 404;
+    },
+  });
+  client.connect();
+  return client;
 }

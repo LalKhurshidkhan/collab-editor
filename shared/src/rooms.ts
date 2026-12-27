@@ -1,14 +1,6 @@
 import { z } from 'zod';
+import { LANGUAGES, type Language } from './languages.ts';
 import type { InviteRole, Role } from './roles.ts';
-
-export const LANGUAGES = {
-  plain: 'Plain text',
-  javascript: 'JavaScript',
-  python: 'Python',
-  cpp: 'C++',
-} as const;
-
-export type Language = keyof typeof LANGUAGES;
 
 const title = z
   .string()

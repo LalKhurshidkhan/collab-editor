@@ -14,16 +14,25 @@ import {
 } from '@collab/shared';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { AppDependencies } from '../app.ts';
 import { requireUser } from '../auth/requireUser.ts';
+import type { Database } from '../database.ts';
 import { HttpError } from '../http/errors.ts';
+import type { RealtimeServer } from '../realtime/RealtimeServer.ts';
 import { acceptInvite, createInvite, listInvites, revokeInvite } from './invites.ts';
 import { changeRole, listMembers, removeMember } from './members.ts';
 import { createRoom, findRoom, listRooms, updateRoom } from './rooms.ts';
 
 const anyRole = () => true;
 
-export function registerRoomRoutes(app: FastifyInstance, { database }: AppDependencies): void {
+interface RoomRouteDependencies {
+  database: Database;
+  realtime: RealtimeServer;
+}
+
+export function registerRoomRoutes(
+  app: FastifyInstance,
+  { database, realtime }: RoomRouteDependencies,
+): void {
   /**
    * Every room route starts here. It finds the room for the logged-in person and
    * checks that their role allows the action.
@@ -62,7 +71,9 @@ export function registerRoomRoutes(app: FastifyInstance, { database }: AppDepend
   app.patch('/api/rooms/:roomId', async (request): Promise<Room> => {
     const room = await requireRoom(request, canEdit);
     const changes = updateRoomSchema.parse(request.body);
-    return { ...room, ...(await updateRoom(database, room.id, changes)) };
+    const updated = await updateRoom(database, room.id, changes);
+    await realtime.refreshRoom(room.id);
+    return { ...room, ...updated };
   });
 
   app.get('/api/rooms/:roomId/members', async (request): Promise<Member[]> => {
@@ -77,6 +88,7 @@ export function registerRoomRoutes(app: FastifyInstance, { database }: AppDepend
     if (!(await changeRole(database, room.id, userId, role))) {
       throw notFound();
     }
+    await realtime.refreshRoom(room.id);
     return reply.code(204).send();
   });
 
@@ -86,6 +98,7 @@ export function registerRoomRoutes(app: FastifyInstance, { database }: AppDepend
     if (!(await removeMember(database, room.id, userId))) {
       throw notFound();
     }
+    await realtime.refreshRoom(room.id);
     return reply.code(204).send();
   });
 
