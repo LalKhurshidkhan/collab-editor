@@ -1,0 +1,13 @@
+{
+  "name": "@collab/e2e",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@collab/shared": "^0.1.0",
+    "@playwright/test": "^1.66.1"
+  }
+}

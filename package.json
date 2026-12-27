@@ -9,7 +9,9 @@
   "workspaces": [
     "shared",
     "server",
-    "web"
+    "web",
+    "e2e",
+    "loadtest"
   ],
   "scripts": {
     "dev": "concurrently --kill-others --names server,web \"npm run dev -w server\" \"npm run dev -w web\"",
@@ -17,8 +19,10 @@
     "start": "npm start -w server",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "typecheck": "tsc -p shared && tsc -p server && tsc -p web",
-    "test": "vitest run"
+    "typecheck": "tsc -p shared && tsc -p server && tsc -p web && tsc -p e2e && tsc -p loadtest",
+    "test": "vitest run",
+    "test:e2e": "npm run build && npm test -w e2e --",
+    "loadtest": "npm start -w loadtest --"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",

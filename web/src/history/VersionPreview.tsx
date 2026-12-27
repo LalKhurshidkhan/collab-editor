@@ -50,7 +50,7 @@ export function VersionPreview(props: VersionPreviewProps) {
           </button>
         )}
         <button type="button" onClick={onLeave}>
-          Back to the live document
+          Close preview
         </button>
         {restoreError && <p role="alert">{restoreError}</p>}
       </div>

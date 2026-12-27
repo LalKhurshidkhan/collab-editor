@@ -21,6 +21,8 @@ export interface AppDependencies {
   logger?: FastifyServerOptions['logger'];
   /** How often open connections are checked. Tests make this shorter. */
   heartbeatMs?: number;
+  /** New accounts allowed from one network address. The browser tests need many. */
+  signUpsPerHour?: number;
 }
 
 /**

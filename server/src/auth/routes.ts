@@ -12,13 +12,13 @@ const MINUTE = 60 * 1000;
 
 export function registerAuthRoutes(
   app: FastifyInstance,
-  { config, database }: AppDependencies,
+  { config, database, signUpsPerHour = 20 }: AppDependencies,
 ): void {
   // Two limits on failed logins: a strict one for guessing one person's password,
   // and a wider one for trying a common password on many accounts.
   const loginsPerAccount = new AttemptLimiter({ limit: 5, windowMs: 15 * MINUTE });
   const loginsPerAddress = new AttemptLimiter({ limit: 30, windowMs: 15 * MINUTE });
-  const signUpsPerAddress = new AttemptLimiter({ limit: 20, windowMs: 60 * MINUTE });
+  const signUpsPerAddress = new AttemptLimiter({ limit: signUpsPerHour, windowMs: 60 * MINUTE });
 
   const cookieOptions = {
     httpOnly: true, // JavaScript in the page cannot read the cookie.

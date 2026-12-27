@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <title>Collab Editor</title>
+  <path d="M7 5v16" stroke="#c2334d" stroke-width="2.5" />
+  <path d="M7 2h7v5H7z" fill="#c2334d" />
+  <path d="M15 11v10" stroke="#0f7585" stroke-width="2.5" />
+  <path d="M15 8.5h7v5h-7z" fill="#0f7585" />
+</svg>

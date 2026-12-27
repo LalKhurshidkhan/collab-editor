@@ -103,6 +103,24 @@ describe('sessions', () => {
   });
 });
 
+test('one network address can only create 20 accounts per hour', async () => {
+  const other = await startTestServer();
+  try {
+    const signUps = Array.from({ length: 23 }, (_, i) =>
+      new TestBrowser(other).send('POST', '/api/signup', {
+        email: `robot${i}@example.com`,
+        displayName: 'Robot',
+        password: PASSWORD,
+      }),
+    );
+    const codes = (await Promise.all(signUps)).map((response) => response.statusCode);
+    expect(codes.filter((code) => code === 201)).toHaveLength(20);
+    expect(codes.filter((code) => code === 429)).toHaveLength(3);
+  } finally {
+    await other.close();
+  }
+});
+
 describe('logging in', () => {
   const logIn = (email: string, password: string) =>
     new TestBrowser(server).send('POST', '/api/login', { email, password });

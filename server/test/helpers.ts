@@ -25,36 +25,48 @@ export interface TestServer {
  * Starts the real app on a brand new, empty PostgreSQL database. Each test file
  * gets its own database, so files can run at the same time without clashing.
  */
-export async function startTestServer(options: { heartbeatMs?: number } = {}): Promise<TestServer> {
-  const adminUrl = process.env.DATABASE_URL;
-  if (!adminUrl) {
-    throw new Error('DATABASE_URL is not set. See "Running the tests" in the README.');
-  }
-
-  const databaseName = `test_${randomBytes(8).toString('hex')}`;
-  await runAsAdmin(adminUrl, `CREATE DATABASE ${databaseName}`);
-
-  const testUrl = new URL(adminUrl);
-  testUrl.pathname = `/${databaseName}`;
+export async function startTestServer(options: ServerOptions = {}): Promise<TestServer> {
+  const testDatabase = await createTestDatabase();
+  const origin = options.port ? `http://localhost:${options.port}` : TEST_ORIGIN;
   const config = loadConfig({
-    DATABASE_URL: testUrl.href,
-    ALLOWED_ORIGINS: TEST_ORIGIN,
+    DATABASE_URL: testDatabase.url,
+    ALLOWED_ORIGINS: origin,
     COOKIE_SECURE: 'false',
   });
-
   await migrateDatabase(config.databaseUrl);
   const server = await runServer(config, options);
   return {
     ...server,
     async close() {
       await server.stop();
-      await runAsAdmin(adminUrl, `DROP DATABASE ${databaseName} WITH (FORCE)`);
+      await testDatabase.drop();
     },
   };
 }
 
+export async function createTestDatabase() {
+  const adminUrl = process.env.DATABASE_URL;
+  if (!adminUrl) {
+    throw new Error('DATABASE_URL is not set. See "Running the tests" in the README.');
+  }
+  const name = `test_${randomBytes(8).toString('hex')}`;
+  await runAsAdmin(adminUrl, `CREATE DATABASE ${name}`);
+  const url = new URL(adminUrl);
+  url.pathname = `/${name}`;
+  return {
+    url: url.href,
+    drop: () => runAsAdmin(adminUrl, `DROP DATABASE ${name} WITH (FORCE)`),
+  };
+}
+
+interface ServerOptions {
+  heartbeatMs?: number;
+  signUpsPerHour?: number;
+  port?: number;
+}
+
 /** Starts a server on an existing database. Port 0 lets the system pick a free port. */
-export async function runServer(config: Config, options: { heartbeatMs?: number; port?: number }) {
+export async function runServer(config: Config, options: ServerOptions) {
   const database = connectToDatabase(config.databaseUrl);
   const app = await buildApp({ config, database, ...options });
   const url = await app.listen({ host: '127.0.0.1', port: options.port ?? 0 });

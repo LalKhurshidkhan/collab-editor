@@ -16,7 +16,7 @@
   --focus: light-dark(#1f5fd0, #8db4ff);
 
   --active-line: light-dark(#f5f6f8, #1c1f25);
-  --selection: light-dark(#d5dceb, #38415a);
+  --selection: light-dark(#d9e0ee, #333b52);
 
   /* One colour per person. The text on top is --on-person. */
   --person-1: light-dark(#c2334d, #ff8fa0);
@@ -158,6 +158,8 @@ button:disabled {
 }
 
 .home-link {
+  display: flex;
+  flex-shrink: 0;
   text-decoration: none;
 }
 
@@ -277,7 +279,7 @@ form {
 }
 
 input.room-title {
-  flex: 0 1 18rem;
+  flex: 0 100 18rem; /* Gives up its space before anything else does. */
   border-color: transparent;
   text-overflow: ellipsis;
 }
@@ -367,16 +369,23 @@ input.room-title:focus {
   display: flex;
   gap: 0.75rem;
   min-width: 0;
-  overflow: hidden;
+  overflow-x: auto;
 }
 
 .people-here li {
-  max-width: 9rem;
+  flex-shrink: 0;
+  max-width: 7rem;
   padding-left: 0.375rem;
   border-left: 3px solid;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.people-here .more-people {
+  padding-left: 0;
+  border: 0;
+  color: var(--text-muted);
 }
 
 /* Dialogs */
@@ -410,4 +419,62 @@ input.room-title:focus {
 .people li {
   padding: 0.5rem 0;
   border-top: 1px solid var(--line);
+}
+
+/* Phones and narrow windows */
+
+@media (max-width: 56rem) {
+  .header {
+    flex-wrap: wrap;
+    gap: 0.625rem;
+    padding: 0.625rem 0.875rem;
+  }
+
+  .header-end .muted {
+    display: none;
+  }
+
+  /* The logo and "Log out" share the first line. The rest wraps below. */
+  .header-end {
+    order: -1;
+  }
+
+  .home-link {
+    order: -2;
+  }
+
+  .room .header::after {
+    content: "";
+    order: -1;
+    flex-basis: 100%;
+  }
+
+  input.room-title {
+    flex: 1 1 9rem;
+  }
+
+  /* The names scroll sideways, so the buttons fit on the same line. */
+  .people-here {
+    flex: 1 1 8rem;
+  }
+
+  /* The history sits above the document instead of beside it. */
+  .room-body {
+    flex-direction: column-reverse;
+  }
+
+  .history {
+    width: auto;
+    max-height: 40%;
+    border-left: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .room main {
+    min-height: 0;
+  }
+
+  .room-list a {
+    grid-template-columns: 1fr auto auto;
+  }
 }

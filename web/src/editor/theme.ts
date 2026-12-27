@@ -37,6 +37,8 @@ const look = EditorView.theme({
     lineHeight: '1.4',
     color: 'var(--on-person)',
   },
+  // Point at a name to read the code under it.
+  '.cm-ySelectionCaret:hover > .cm-ySelectionInfo': { opacity: '0' },
   '.cm-ySelectionCaretDot': { display: 'none' },
 });
 
