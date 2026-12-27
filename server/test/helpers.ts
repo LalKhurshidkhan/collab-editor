@@ -60,3 +60,43 @@ async function runAsAdmin(url: string, sql: string): Promise<void> {
     await client.end();
   }
 }
+
+/** A test person with their own cookie, who sends requests like a browser would. */
+export class TestBrowser {
+  readonly #app: FastifyInstance;
+  cookie = '';
+
+  constructor(server: TestServer) {
+    this.#app = server.app;
+  }
+
+  async send(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, body?: object) {
+    const response = await this.#app.inject({
+      method,
+      url,
+      headers: { origin: TEST_ORIGIN, cookie: this.cookie },
+      ...(body && { payload: body }),
+    });
+    const session = response.cookies.find((cookie) => cookie.name === 'session');
+    if (session) {
+      this.cookie = session.value ? `session=${session.value}` : '';
+    }
+    return response;
+  }
+}
+
+export const PASSWORD = 'correct horse battery';
+
+/** Creates an account and returns the logged-in person. */
+export async function signUp(server: TestServer, name: string): Promise<TestBrowser> {
+  const browser = new TestBrowser(server);
+  const response = await browser.send('POST', '/api/signup', {
+    email: `${name.toLowerCase()}@example.com`,
+    displayName: name,
+    password: PASSWORD,
+  });
+  if (response.statusCode !== 201) {
+    throw new Error(`Sign-up failed: ${response.body}`);
+  }
+  return browser;
+}

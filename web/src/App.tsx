@@ -1,20 +1,25 @@
-import type { HealthResponse } from '@collab/shared';
-import { useEffect, useState } from 'react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
+import { AuthProvider } from './auth/AuthContext.tsx';
+import { RequireLogin, RequireLogout } from './auth/guards.tsx';
+import { HomePage } from './pages/HomePage.tsx';
+import { LogInPage } from './pages/LogInPage.tsx';
+import { SignUpPage } from './pages/SignUpPage.tsx';
 
 export function App() {
-  const [status, setStatus] = useState('checking…');
-
-  useEffect(() => {
-    fetch('/api/health')
-      .then((response) => response.json() as Promise<HealthResponse>)
-      .then((health) => setStatus(health.status))
-      .catch(() => setStatus('unreachable'));
-  }, []);
-
   return (
-    <main>
-      <h1>Collab Editor</h1>
-      <p>Server: {status}</p>
-    </main>
+    <BrowserRouter>
+      <AuthProvider>
+        <Routes>
+          <Route element={<RequireLogout />}>
+            <Route path="/login" element={<LogInPage />} />
+            <Route path="/signup" element={<SignUpPage />} />
+          </Route>
+          <Route element={<RequireLogin />}>
+            <Route path="/" element={<HomePage />} />
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </AuthProvider>
+    </BrowserRouter>
   );
 }

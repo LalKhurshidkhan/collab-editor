@@ -15,6 +15,10 @@ const environmentSchema = z.object({
     .pipe(z.array(z.url({ protocol: /^https?$/ })).min(1)),
   // Secure unless somebody turns it off on purpose.
   COOKIE_SECURE: z.stringbool().default(true),
+  // IP address or range of a reverse proxy, such as nginx, in front of the server.
+  // X-Forwarded-For is only believed when it comes from there. Without this,
+  // anyone could fake their address and get around the login limit.
+  TRUSTED_PROXY: z.string().default(''),
 });
 
 export interface Config {
@@ -23,6 +27,7 @@ export interface Config {
   port: number;
   allowedOrigins: ReadonlySet<string>;
   cookieSecure: boolean;
+  trustedProxy: string;
 }
 
 export function loadConfig(environment: NodeJS.ProcessEnv): Config {
@@ -37,5 +42,6 @@ export function loadConfig(environment: NodeJS.ProcessEnv): Config {
     port: values.PORT,
     allowedOrigins: new Set(values.ALLOWED_ORIGINS),
     cookieSecure: values.COOKIE_SECURE,
+    trustedProxy: values.TRUSTED_PROXY,
   };
 }

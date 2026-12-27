@@ -1,10 +1,177 @@
-body {
-  margin: 0;
-  font-family: system-ui, sans-serif;
+/*
+ * The interface itself is grey. Colour is kept for people: it marks their cursors,
+ * selections and names, so the one coloured thing on the page is always somebody.
+ */
+:root {
+  color-scheme: light dark;
+
+  --surface: light-dark(#ffffff, #16181c);
+  --surface-raised: light-dark(#f5f6f8, #1f2228);
+  --line: light-dark(#d9dce3, #343942);
+  --text: light-dark(#1b1e25, #e7e9ee);
+  --text-muted: light-dark(#5b6270, #a0a7b5);
+  --button: light-dark(#1b1e25, #e7e9ee);
+  --button-text: light-dark(#ffffff, #16181c);
+  --danger: light-dark(#b3261e, #ff9b93);
+  --focus: light-dark(#1f5fd0, #8db4ff);
+
+  --person-1: light-dark(#d1495b, #f0788a);
+  --person-2: light-dark(#1d7a8c, #57b8ca);
+
+  --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
 }
 
-main {
-  max-width: 40rem;
-  margin: 4rem auto;
-  padding: 0 1rem;
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--surface);
+  color: var(--text);
+  font:
+    1rem / 1.5 system-ui,
+    sans-serif;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.5rem;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+
+p {
+  margin: 0;
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button,
+input,
+select {
+  min-height: 2.5rem;
+  padding: 0 0.875rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+button {
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+button:hover {
+  background: var(--surface-raised);
+}
+
+button.primary {
+  border-color: var(--button);
+  background: var(--button);
+  color: var(--button-text);
+  font-weight: 600;
+}
+
+button.primary:hover {
+  opacity: 0.88;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+[role="alert"] {
+  color: var(--danger);
+}
+
+.muted {
+  color: var(--text-muted);
+}
+
+.notice {
+  padding: 2rem;
+}
+
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+}
+
+.home-link {
+  text-decoration: none;
+}
+
+/* Header */
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.625rem 1.25rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.header-end {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  margin-left: auto;
+}
+
+/* Pages */
+
+.page {
+  display: grid;
+  gap: 1.5rem;
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 2.5rem 1.25rem;
+}
+
+.auth-page {
+  display: grid;
+  gap: 1.5rem;
+  max-width: 24rem;
+  margin: 0 auto;
+  padding: 12vh 1.25rem 3rem;
+}
+
+/* Forms */
+
+form {
+  display: grid;
+  gap: 1rem;
+}
+
+.field {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.field-label {
+  font-weight: 600;
+}
+
+.field-hint {
+  color: var(--text-muted);
+  font-size: 0.875rem;
 }

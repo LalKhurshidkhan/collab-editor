@@ -23,6 +23,7 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-collab}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-collab}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      TRUSTED_PROXY: ${TRUSTED_PROXY:-}
     ports:
       - "${APP_PORT:-3000}:3000"
     depends_on:
