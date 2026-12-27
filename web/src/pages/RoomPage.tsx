@@ -1,5 +1,5 @@
 import { canManagePeople, type Language, type RoomClient, type RoomInfo } from '@collab/shared';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, errorMessage } from '../api.ts';
 import { CopyButton } from '../components/CopyButton.tsx';
@@ -10,6 +10,8 @@ import { ShareDialog } from '../components/ShareDialog.tsx';
 import { CodeEditor } from '../editor/CodeEditor.tsx';
 import { PeopleList } from '../editor/PeopleList.tsx';
 import { useRoomClient, useRoomState } from '../editor/useRoomClient.ts';
+import { HistoryPanel } from '../history/HistoryPanel.tsx';
+import { VersionPreview } from '../history/VersionPreview.tsx';
 
 export function RoomPage() {
   const { roomId = '' } = useParams();
@@ -25,7 +27,14 @@ interface OpenRoomProps {
 }
 
 function OpenRoom({ roomId, client, rejectedText }: OpenRoomProps) {
-  const { room, closeReason } = useRoomState(client);
+  const { room, status, closeReason } = useRoomState(client);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [previewId, setPreviewId] = useState<string | null>(null);
+
+  function closeHistory(): void {
+    setIsHistoryOpen(false);
+    setPreviewId(null);
+  }
 
   if (closeReason === 'noAccess') {
     return (
@@ -51,15 +60,51 @@ function OpenRoom({ roomId, client, rejectedText }: OpenRoomProps) {
       </>
     );
   }
+
+  // The server saves and restores versions, so both need a connection.
+  const canChangeHistory = client.canEdit && status === 'online';
   return (
     <div className="room">
-      <RoomHeader roomId={roomId} client={client} room={room} />
+      <RoomHeader roomId={roomId} client={client} room={room}>
+        <button
+          type="button"
+          aria-expanded={isHistoryOpen}
+          onClick={isHistoryOpen ? closeHistory : () => setIsHistoryOpen(true)}
+        >
+          History
+        </button>
+      </RoomHeader>
       <div role="status">
         <Notices client={client} rejectedText={rejectedText} />
       </div>
-      <main>
-        <CodeEditor client={client} language={room.language} isEditable={client.canEdit} />
-      </main>
+      <div className="room-body">
+        <main>
+          {/* The live editor stays connected behind a preview. It is only hidden. */}
+          <div className="live-document" hidden={previewId !== null}>
+            <CodeEditor client={client} language={room.language} isEditable={client.canEdit} />
+          </div>
+          {previewId && (
+            <VersionPreview
+              key={previewId}
+              roomId={roomId}
+              versionId={previewId}
+              language={room.language}
+              canRestore={canChangeHistory}
+              onLeave={() => setPreviewId(null)}
+            />
+          )}
+        </main>
+        {isHistoryOpen && (
+          <HistoryPanel
+            roomId={roomId}
+            latestVersionId={room.latestVersionId}
+            canSave={canChangeHistory}
+            selectedId={previewId}
+            onSelect={setPreviewId}
+            onClose={closeHistory}
+          />
+        )}
+      </div>
     </div>
   );
 }
@@ -68,9 +113,10 @@ interface RoomHeaderProps {
   roomId: string;
   client: RoomClient;
   room: RoomInfo;
+  children: ReactNode;
 }
 
-function RoomHeader({ roomId, client, room }: RoomHeaderProps) {
+function RoomHeader({ roomId, client, room, children }: RoomHeaderProps) {
   const [isSharing, setIsSharing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -99,6 +145,7 @@ function RoomHeader({ roomId, client, room }: RoomHeaderProps) {
       {error && <p role="alert">{error}</p>}
       <PeopleList client={client} myColor={room.color} />
       {!client.canEdit && <span className="muted">View only</span>}
+      {children}
       {canManagePeople(room.role) && (
         <button type="button" className="primary" onClick={() => setIsSharing(true)}>
           Share

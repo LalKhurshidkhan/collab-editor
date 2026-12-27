@@ -11,6 +11,7 @@ import { registerErrorHandler } from './http/errors.ts';
 import { registerSecurity } from './http/security.ts';
 import { RealtimeServer } from './realtime/RealtimeServer.ts';
 import { registerRoomRoutes } from './rooms/routes.ts';
+import { registerVersionRoutes } from './versions/routes.ts';
 
 const WEB_FILES = join(import.meta.dirname, '../../web/dist');
 
@@ -49,6 +50,7 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
 
   registerAuthRoutes(app, dependencies);
   registerRoomRoutes(app, { database, realtime });
+  registerVersionRoutes(app, { database, realtime });
 
   await serveWebApp(app);
   return app;

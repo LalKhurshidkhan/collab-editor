@@ -8,21 +8,18 @@ import {
   createRoomSchema,
   type Invite,
   type Member,
-  type Role,
   type Room,
   updateRoomSchema,
 } from '@collab/shared';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { z } from 'zod';
+import type { FastifyInstance } from 'fastify';
 import { requireUser } from '../auth/requireUser.ts';
 import type { Database } from '../database.ts';
 import { HttpError } from '../http/errors.ts';
 import type { RealtimeServer } from '../realtime/RealtimeServer.ts';
 import { acceptInvite, createInvite, listInvites, revokeInvite } from './invites.ts';
 import { changeRole, listMembers, removeMember } from './members.ts';
-import { createRoom, findRoom, listRooms, updateRoom } from './rooms.ts';
-
-const anyRole = () => true;
+import { anyRole, notFound, readId, requireRoom } from './requireRoom.ts';
+import { createRoom, listRooms, updateRoom } from './rooms.ts';
 
 interface RoomRouteDependencies {
   database: Database;
@@ -33,27 +30,6 @@ export function registerRoomRoutes(
   app: FastifyInstance,
   { database, realtime }: RoomRouteDependencies,
 ): void {
-  /**
-   * Every room route starts here. It finds the room for the logged-in person and
-   * checks that their role allows the action.
-   */
-  async function requireRoom(
-    request: FastifyRequest,
-    isAllowed: (role: Role) => boolean,
-  ): Promise<Room> {
-    const user = await requireUser(database, request);
-    const room = await findRoom(database, readId(request, 'roomId'), user.id);
-    if (!room) {
-      // The same answer for "does not exist" and "not yours", so a stranger cannot
-      // find out which rooms exist.
-      throw notFound();
-    }
-    if (!isAllowed(room.role)) {
-      throw new HttpError(403, 'Your role in this room does not allow this.');
-    }
-    return room;
-  }
-
   app.get('/api/rooms', async (request): Promise<Room[]> => {
     const user = await requireUser(database, request);
     return listRooms(database, user.id);
@@ -66,10 +42,13 @@ export function registerRoomRoutes(
     return reply.code(201).send(room);
   });
 
-  app.get('/api/rooms/:roomId', (request): Promise<Room> => requireRoom(request, anyRole));
+  app.get('/api/rooms/:roomId', async (request): Promise<Room> => {
+    const { room } = await requireRoom(database, request, anyRole);
+    return room;
+  });
 
   app.patch('/api/rooms/:roomId', async (request): Promise<Room> => {
-    const room = await requireRoom(request, canEdit);
+    const { room } = await requireRoom(database, request, canEdit);
     const changes = updateRoomSchema.parse(request.body);
     const updated = await updateRoom(database, room.id, changes);
     await realtime.refreshRoom(room.id);
@@ -77,12 +56,12 @@ export function registerRoomRoutes(
   });
 
   app.get('/api/rooms/:roomId/members', async (request): Promise<Member[]> => {
-    const room = await requireRoom(request, canManagePeople);
+    const { room } = await requireRoom(database, request, canManagePeople);
     return listMembers(database, room.id);
   });
 
   app.patch('/api/rooms/:roomId/members/:userId', async (request, reply) => {
-    const room = await requireRoom(request, canManagePeople);
+    const { room } = await requireRoom(database, request, canManagePeople);
     const { role } = changeRoleSchema.parse(request.body);
     const userId = readId(request, 'userId');
     if (!(await changeRole(database, room.id, userId, role))) {
@@ -93,7 +72,7 @@ export function registerRoomRoutes(
   });
 
   app.delete('/api/rooms/:roomId/members/:userId', async (request, reply) => {
-    const room = await requireRoom(request, canManagePeople);
+    const { room } = await requireRoom(database, request, canManagePeople);
     const userId = readId(request, 'userId');
     if (!(await removeMember(database, room.id, userId))) {
       throw notFound();
@@ -103,18 +82,18 @@ export function registerRoomRoutes(
   });
 
   app.get('/api/rooms/:roomId/invites', async (request): Promise<Invite[]> => {
-    const room = await requireRoom(request, canManagePeople);
+    const { room } = await requireRoom(database, request, canManagePeople);
     return listInvites(database, room.id);
   });
 
   app.post('/api/rooms/:roomId/invites', async (request, reply): Promise<CreatedInvite> => {
-    const room = await requireRoom(request, canManagePeople);
+    const { room } = await requireRoom(database, request, canManagePeople);
     const { role } = createInviteSchema.parse(request.body);
     return reply.code(201).send(await createInvite(database, room.id, role));
   });
 
   app.delete('/api/rooms/:roomId/invites/:inviteId', async (request, reply) => {
-    const room = await requireRoom(request, canManagePeople);
+    const { room } = await requireRoom(database, request, canManagePeople);
     await revokeInvite(database, room.id, readId(request, 'inviteId'));
     return reply.code(204).send();
   });
@@ -128,17 +107,4 @@ export function registerRoomRoutes(
     }
     return { roomId };
   });
-}
-
-/** Reads an id from the address. Something that is not an id cannot match anything. */
-function readId(request: FastifyRequest, name: string): string {
-  const id = z.uuid().safeParse((request.params as Record<string, string>)[name]);
-  if (!id.success) {
-    throw notFound();
-  }
-  return id.data;
-}
-
-function notFound(): HttpError {
-  return new HttpError(404, 'Not found, or you do not have access.');
 }

@@ -22,6 +22,8 @@ export interface Room {
   title: string;
   language: Language;
   role: Role;
+  /** Changes when somebody saves a version, so an open history list knows to reload. */
+  latestVersionId: string | null;
 }
 
 export interface Member {

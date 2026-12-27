@@ -9,9 +9,11 @@ import {
   MAX_DOCUMENT_BYTES,
   PERSON_COLOR_COUNT,
   personColor,
+  TEXT_NAME,
 } from '@collab/shared';
 import { Awareness, applyAwarenessUpdate, removeAwarenessStates } from 'y-protocols/awareness';
 import * as Y from 'yjs';
+import { replaceText } from '../versions/replaceText.ts';
 import type { Access } from './access.ts';
 import type { Connection } from './Connection.ts';
 import { DocumentSaver } from './DocumentSaver.ts';
@@ -19,7 +21,8 @@ import { readCursorId, signCursor, toPerson } from './presence.ts';
 
 interface LiveRoomOptions {
   savedDocument: Uint8Array | null;
-  saveDocument: (document: Uint8Array) => Promise<void>;
+  /** Stores the binary document, and is also given its plain text. */
+  save: (document: Uint8Array, text: string) => Promise<void>;
   onSaveError: (error: unknown) => void;
 }
 
@@ -42,7 +45,7 @@ export class LiveRoom {
   readonly #colors = new Map<string, number>();
   #documentBytes: number;
 
-  constructor({ savedDocument, saveDocument, onSaveError }: LiveRoomOptions) {
+  constructor({ savedDocument, save, onSaveError }: LiveRoomOptions) {
     this.#awareness.setLocalState(null); // The server itself has no cursor.
     if (savedDocument) {
       Y.applyUpdate(this.#doc, savedDocument);
@@ -52,7 +55,7 @@ export class LiveRoom {
       write: () => {
         const document = Y.encodeStateAsUpdate(this.#doc);
         this.#documentBytes = document.byteLength;
-        return saveDocument(document);
+        return save(document, this.text);
       },
       onError: onSaveError,
     });
@@ -67,6 +70,15 @@ export class LiveRoom {
     this.#awareness.on('update', ({ added, updated, removed }: AwarenessChange, origin: unknown) =>
       this.#broadcast(encodeAwareness(this.#awareness, [...added, ...updated, ...removed]), origin),
     );
+  }
+
+  get text(): string {
+    return this.#doc.getText(TEXT_NAME).toString();
+  }
+
+  /** Changes the text on behalf of the server. Everybody receives it like any other edit. */
+  replaceText(newContent: string): void {
+    replaceText(this.#doc.getText(TEXT_NAME), newContent);
   }
 
   join(connection: Connection): void {
@@ -124,10 +136,6 @@ export class LiveRoom {
     }
   }
 
-  save(): Promise<void> {
-    return this.#saver.save();
-  }
-
   saveUntilStored(): Promise<void> {
     return this.#saver.saveUntilStored();
   }
@@ -179,6 +187,7 @@ export class LiveRoom {
       encodeRoomInfo({
         title: room.title,
         language: room.language,
+        latestVersionId: room.latestVersionId,
         role: room.role,
         color: personColor(this.#pickColor(user.id)),
       }),

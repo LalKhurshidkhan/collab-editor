@@ -1,60 +1,33 @@
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { defaultKeymap, indentWithTab } from '@codemirror/commands';
-import { bracketMatching, foldGutter, foldKeymap, indentOnInput } from '@codemirror/language';
-import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
+import { indentOnInput } from '@codemirror/language';
 import { Compartment, EditorState, type Extension } from '@codemirror/state';
-import {
-  drawSelection,
-  EditorView,
-  highlightActiveLine,
-  highlightActiveLineGutter,
-  highlightSpecialChars,
-  keymap,
-  lineNumbers,
-} from '@codemirror/view';
+import { EditorView, keymap } from '@codemirror/view';
 import { type Language, MAX_DOCUMENT_LENGTH, type RoomClient } from '@collab/shared';
 import { useEffect, useRef } from 'react';
 import { yCollab, ySyncAnnotation, yUndoManagerKeymap } from 'y-codemirror.next';
 import { UndoManager } from 'yjs';
 import { languageSupport } from './languages.ts';
-import { theme } from './theme.ts';
+import { viewing } from './viewing.ts';
 
 /** Compartments are slots whose content can be replaced while the editor is open. */
 const languageSlot = new Compartment();
 const readOnlySlot = new Compartment();
 
 const editing: Extension = [
-  lineNumbers(),
-  foldGutter(),
-  highlightActiveLine(),
-  highlightActiveLineGutter(),
-  highlightSpecialChars(),
-  highlightSelectionMatches(),
-  drawSelection(),
-  bracketMatching(),
   closeBrackets(),
   indentOnInput(),
-  EditorView.lineWrapping,
+  // Text copied on Windows has \r\n at the end of each line. We only use \n.
+  EditorView.clipboardInputFilter.of((text) => text.replace(/\r\n?/g, '\n')),
   EditorView.contentAttributes.of({ 'aria-label': 'Document' }),
   keymap.of([
     ...closeBracketsKeymap,
     ...defaultKeymap,
-    ...searchKeymap,
-    ...foldKeymap,
     // Undo from Yjs instead of CodeMirror's own. It only takes back your own changes,
     // never what somebody else typed in the meantime.
     ...yUndoManagerKeymap,
     indentWithTab,
   ]),
-];
-
-/**
- * Yjs counts every character, so both sides must agree on what a line break is.
- * We only use \n, and change the Windows style \r\n when text is pasted.
- */
-const lineBreaks: Extension = [
-  EditorState.lineSeparator.of('\n'),
-  EditorView.clipboardInputFilter.of((text) => text.replace(/\r\n?/g, '\n')),
 ];
 
 /** Stops our own typing at the size limit. Changes from others are never blocked. */
@@ -87,10 +60,9 @@ export function CodeEditor({ client, language, isEditable }: CodeEditorProps) {
         extensions: [
           languageSlot.of([]),
           readOnlySlot.of([]),
+          viewing,
           editing,
-          lineBreaks,
           sizeLimit,
-          theme,
           yCollab(client.text, client.awareness, { undoManager }),
         ],
       }),

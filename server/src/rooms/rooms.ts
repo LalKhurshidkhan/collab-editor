@@ -1,6 +1,11 @@
 import type { Language, Room } from '@collab/shared';
 import type { Database } from '../database.ts';
 
+const ROOM_COLUMNS = `
+  rooms.id, rooms.title, rooms.language, room_members.role,
+  (SELECT id FROM versions WHERE room_id = rooms.id ORDER BY id DESC LIMIT 1)
+    AS "latestVersionId"`;
+
 export async function createRoom(
   database: Database,
   ownerId: string,
@@ -14,7 +19,7 @@ export async function createRoom(
      ), owner AS (
        INSERT INTO room_members (room_id, user_id, role) SELECT id, $3, 'owner' FROM room
      )
-     SELECT id, title, language, 'owner' AS role FROM room`,
+     SELECT id, title, language, 'owner' AS role, NULL AS "latestVersionId" FROM room`,
     [title, language, ownerId],
   );
   return rows[0] as Room;
@@ -23,7 +28,7 @@ export async function createRoom(
 /** The rooms a person is in, most recently changed first. */
 export async function listRooms(database: Database, userId: string): Promise<Room[]> {
   const { rows } = await database.query<Room>(
-    `SELECT rooms.id, rooms.title, rooms.language, room_members.role
+    `SELECT ${ROOM_COLUMNS}
      FROM room_members JOIN rooms ON rooms.id = room_members.room_id
      WHERE room_members.user_id = $1
      ORDER BY rooms.updated_at DESC, rooms.id`,
@@ -39,7 +44,7 @@ export async function findRoom(
   userId: string,
 ): Promise<Room | null> {
   const { rows } = await database.query<Room>(
-    `SELECT rooms.id, rooms.title, rooms.language, room_members.role
+    `SELECT ${ROOM_COLUMNS}
      FROM room_members JOIN rooms ON rooms.id = room_members.room_id
      WHERE rooms.id = $1 AND room_members.user_id = $2`,
     [roomId, userId],

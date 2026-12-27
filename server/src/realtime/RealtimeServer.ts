@@ -7,6 +7,7 @@ import { type WebSocket, WebSocketServer } from 'ws';
 import { z } from 'zod';
 import type { Config } from '../config.ts';
 import type { Database } from '../database.ts';
+import { addAutomaticVersion } from '../versions/versions.ts';
 import { type Access, checkAccess } from './access.ts';
 import { Connection } from './Connection.ts';
 import { loadDocument, saveDocument } from './documentStore.ts';
@@ -14,6 +15,10 @@ import { LiveRoom } from './LiveRoom.ts';
 import { RoomRegistry } from './RoomRegistry.ts';
 
 const ROOM_PATH = /^\/ws\/rooms\/([^/?]+)$/;
+
+const SECONDS_BETWEEN_VERSIONS = 5 * 60;
+/** Docker kills a container 10 seconds after asking it to stop. */
+const LONGEST_SHUTDOWN_MS = 6000;
 
 interface RealtimeOptions {
   config: Config;
@@ -30,19 +35,23 @@ export class RealtimeServer {
   readonly #rooms: RoomRegistry;
   readonly #sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
   readonly #heartbeat: ReturnType<typeof setInterval>;
+  #isClosing = false;
 
   constructor({ config, database, log, heartbeatMs }: RealtimeOptions) {
     this.#config = config;
     this.#database = database;
     this.#log = log;
-    this.#rooms = new RoomRegistry(
-      async (roomId) =>
-        new LiveRoom({
-          savedDocument: await loadDocument(database, roomId),
-          saveDocument: (document) => saveDocument(database, roomId, document),
-          onSaveError: (error) => log.error(error, `Could not save room ${roomId}, will retry`),
-        }),
-    );
+    this.#rooms = new RoomRegistry({
+      load: (roomId) => this.#loadRoom(roomId),
+      store: async (roomId, room) => {
+        await room.saveUntilStored();
+        try {
+          await this.#keepVersion(roomId, room.text, 0);
+        } catch (error) {
+          this.#log.error(error, `Could not add a version of room ${roomId}`);
+        }
+      },
+    });
     this.#heartbeat = setInterval(() => this.#checkEverybody(), heartbeatMs);
   }
 
@@ -57,6 +66,9 @@ export class RealtimeServer {
     head: Buffer,
   ): Promise<void> => {
     socket.on('error', () => socket.destroy());
+    if (this.#isClosing) {
+      return refuse(socket, 503);
+    }
     try {
       const roomId = readRoomId(request);
       if (!roomId) {
@@ -82,7 +94,7 @@ export class RealtimeServer {
         this.#start(webSocket, request, access, room);
       });
       if (!isUpgraded) {
-        await this.#rooms.release(roomId); // The ws library refused the request.
+        this.#rooms.release(roomId); // The ws library refused the request.
       }
     } catch (error) {
       this.#log.error(error);
@@ -98,25 +110,57 @@ export class RealtimeServer {
     }
   }
 
-  /** Saves everything and closes all connections. The clients will reconnect later. */
-  async close(): Promise<void> {
-    clearInterval(this.#heartbeat);
-    const rooms = await this.#rooms.all();
-    for (const room of rooms) {
-      for (const connection of room.connections) {
-        connection.close(CloseCode.goingAway);
-      }
+  /** Lends a room to a task, even when nobody has it open. */
+  async useRoom<Result>(
+    roomId: string,
+    task: (room: LiveRoom) => Promise<Result>,
+  ): Promise<Result> {
+    const room = await this.#rooms.acquire(roomId);
+    try {
+      return await task(room);
+    } finally {
+      this.#rooms.release(roomId);
     }
-    // Rooms also save when the last person leaves. Saving here as well means a browser
-    // that is slow to hang up cannot hold up the changes.
-    await Promise.all(rooms.map((room) => room.save()));
+  }
 
-    // Give the browsers a moment to say goodbye, then hang up.
+  /**
+   * Closes all connections and saves everything. The clients will reconnect later.
+   * Closing the last connection of a room is what saves it, as on any other day.
+   */
+  async close(): Promise<void> {
+    this.#isClosing = true;
+    clearInterval(this.#heartbeat);
+    for (const socket of this.#sockets.clients) {
+      socket.close(CloseCode.goingAway);
+    }
+    await this.#waitForGoodbyes(); // Browsers answer before the connection really closes.
+    for (const socket of this.#sockets.clients) {
+      socket.terminate();
+    }
+    await this.#waitForGoodbyes();
+    await Promise.race([this.#rooms.whenIdle(), sleep(LONGEST_SHUTDOWN_MS)]);
+  }
+
+  async #waitForGoodbyes(): Promise<void> {
     for (let i = 0; i < 20 && this.#sockets.clients.size > 0; i += 1) {
       await sleep(50);
     }
-    for (const socket of this.#sockets.clients) {
-      socket.terminate();
+  }
+
+  async #loadRoom(roomId: string): Promise<LiveRoom> {
+    return new LiveRoom({
+      savedDocument: await loadDocument(this.#database, roomId),
+      save: async (document, text) => {
+        await saveDocument(this.#database, roomId, document);
+        await this.#keepVersion(roomId, text, SECONDS_BETWEEN_VERSIONS);
+      },
+      onSaveError: (error) => this.#log.error(error, `Could not save room ${roomId}, will retry`),
+    });
+  }
+
+  async #keepVersion(roomId: string, text: string, minimumAgeSeconds: number): Promise<void> {
+    if (await addAutomaticVersion(this.#database, roomId, text, minimumAgeSeconds)) {
+      this.refreshRoom(roomId);
     }
   }
 
@@ -196,7 +240,7 @@ function readRoomId(request: IncomingMessage): string | undefined {
   return z.uuid().safeParse(ROOM_PATH.exec(request.url ?? '')?.[1]).data;
 }
 
-function refuse(socket: Duplex, status: 401 | 403 | 404 | 500): void {
+function refuse(socket: Duplex, status: 401 | 403 | 404 | 500 | 503): void {
   socket.end(
     `HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
   );

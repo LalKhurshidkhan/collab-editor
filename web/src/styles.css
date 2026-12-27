@@ -293,13 +293,73 @@ input.room-title:focus {
   height: 100dvh;
 }
 
-.room main {
+.room-body {
+  display: flex;
   flex: 1;
   min-height: 0;
 }
 
+.room main {
+  flex: 1;
+  min-width: 0;
+}
+
+.live-document {
+  height: 100%;
+}
+
 .code-editor {
   height: 100%;
+}
+
+.preview {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.preview .code-editor {
+  flex: 1;
+  min-height: 0;
+}
+
+/* Version history */
+
+.history {
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+  width: 19rem;
+  padding: 1rem;
+  border-left: 1px solid var(--line);
+  overflow-y: auto;
+}
+
+.history input {
+  min-width: 0;
+}
+
+.history ol {
+  margin: 0;
+  padding: 0;
+}
+
+.history ol button {
+  display: grid;
+  width: 100%;
+  padding: 0.5rem 0.625rem;
+  border-color: transparent;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.history ol .muted {
+  font-size: 0.875rem;
+}
+
+.history button[aria-pressed="true"] {
+  background: var(--selection);
 }
 
 /* The people in the room. The coloured bar is a text cursor, like the one in the editor. */

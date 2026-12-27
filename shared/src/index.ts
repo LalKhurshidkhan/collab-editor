@@ -5,6 +5,7 @@ export * from './realtime/protocol.ts';
 export * from './realtime/RoomClient.ts';
 export * from './roles.ts';
 export * from './rooms.ts';
+export * from './versions.ts';
 
 /** What GET /api/health returns. */
 export interface HealthResponse {

@@ -1,5 +1,11 @@
 import type { LiveRoom } from './LiveRoom.ts';
 
+interface RoomRegistryOptions {
+  load: (roomId: string) => Promise<LiveRoom>;
+  /** Runs before an unused room is freed. */
+  store: (roomId: string, room: LiveRoom) => Promise<void>;
+}
+
 interface Entry {
   room: Promise<LiveRoom>;
   holders: number;
@@ -14,10 +20,11 @@ interface Entry {
  */
 export class RoomRegistry {
   readonly #entries = new Map<string, Entry>();
-  readonly #loadRoom: (roomId: string) => Promise<LiveRoom>;
+  readonly #unloading = new Set<Promise<void>>();
+  readonly #options: RoomRegistryOptions;
 
-  constructor(loadRoom: (roomId: string) => Promise<LiveRoom>) {
-    this.#loadRoom = loadRoom;
+  constructor(options: RoomRegistryOptions) {
+    this.#options = options;
   }
 
   async acquire(roomId: string): Promise<LiveRoom> {
@@ -25,7 +32,7 @@ export class RoomRegistry {
     // the same moment share one entry.
     let entry = this.#entries.get(roomId);
     if (!entry) {
-      entry = { room: this.#loadRoom(roomId), holders: 0 };
+      entry = { room: this.#options.load(roomId), holders: 0 };
       this.#entries.set(roomId, entry);
     }
     entry.holders += 1;
@@ -40,17 +47,27 @@ export class RoomRegistry {
     }
   }
 
-  async release(roomId: string): Promise<void> {
+  release(roomId: string): void {
     const entry = this.#entries.get(roomId);
     if (!entry) {
       return;
     }
     entry.holders -= 1;
-    if (entry.holders > 0) {
-      return;
+    if (entry.holders === 0) {
+      const unloading = this.#unload(roomId, entry);
+      this.#unloading.add(unloading);
+      unloading.finally(() => this.#unloading.delete(unloading));
     }
+  }
+
+  /** Resolves when no room is still being stored. */
+  async whenIdle(): Promise<void> {
+    await Promise.all(this.#unloading);
+  }
+
+  async #unload(roomId: string, entry: Entry): Promise<void> {
     const room = await entry.room;
-    await room.saveUntilStored();
+    await this.#options.store(roomId, room);
     // Somebody may have come in, and even left again, while we were saving.
     if (entry.holders === 0 && this.#entries.get(roomId) === entry) {
       this.#entries.delete(roomId);

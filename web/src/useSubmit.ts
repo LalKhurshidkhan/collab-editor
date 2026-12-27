@@ -2,7 +2,7 @@ import { type SyntheticEvent, useState } from 'react';
 import { errorMessage } from './api.ts';
 
 /** Runs an action when a form is sent, and tracks "busy" and "failed" for it. */
-export function useSubmit(action: (form: FormData) => Promise<void>) {
+export function useSubmit(action: (form: FormData, element: HTMLFormElement) => Promise<void>) {
   const [error, setError] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
 
@@ -11,7 +11,7 @@ export function useSubmit(action: (form: FormData) => Promise<void>) {
     setError(null);
     setIsBusy(true);
     try {
-      await action(new FormData(event.currentTarget));
+      await action(new FormData(event.currentTarget), event.currentTarget);
     } catch (problem) {
       setError(errorMessage(problem));
     } finally {

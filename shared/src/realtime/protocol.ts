@@ -33,6 +33,7 @@ export interface RoomInfo {
   title: string;
   language: Language;
   role: Role;
+  latestVersionId: string | null;
   /** The colour this person has for everybody in the room. */
   color: string;
 }
