@@ -1,4 +1,6 @@
 export * from './accounts.ts';
+export * from './roles.ts';
+export * from './rooms.ts';
 
 /** What GET /api/health returns. */
 export interface HealthResponse {

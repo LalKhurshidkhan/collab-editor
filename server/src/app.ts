@@ -9,6 +9,7 @@ import type { Config } from './config.ts';
 import type { Database } from './database.ts';
 import { registerErrorHandler } from './http/errors.ts';
 import { registerSecurity } from './http/security.ts';
+import { registerRoomRoutes } from './rooms/routes.ts';
 
 const WEB_FILES = join(import.meta.dirname, '../../web/dist');
 
@@ -40,6 +41,7 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
   });
 
   registerAuthRoutes(app, dependencies);
+  registerRoomRoutes(app, dependencies);
 
   await serveWebApp(app);
   return app;
